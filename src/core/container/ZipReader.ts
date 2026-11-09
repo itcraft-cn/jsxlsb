@@ -18,6 +18,10 @@ export class ZipReader {
     this.parse();
   }
 
+  getBuffer(): Uint8Array {
+    return this.buffer;
+  }
+
   private parse(): void {
     let pos = this.buffer.length - 22;
 
@@ -126,6 +130,10 @@ export class ZipReader {
 
   getAllEntryNames(): string[] {
     return this.entries.map(e => e.name);
+  }
+
+  getAllEntries(): ZipEntryInfo[] {
+    return this.entries;
   }
 
   private decodeString(offset: number, length: number): string {
