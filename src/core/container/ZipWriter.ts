@@ -1,4 +1,5 @@
 import pako from 'pako';
+import { isNode } from '../env/EnvDetector';
 
 export interface ZipEntryData {
   name: string;
@@ -121,9 +122,7 @@ export class ZipWriter {
 
   private prepareEntry(entry: ZipEntryData, encoder: TextEncoder): PreparedEntry {
     const store = this.compressionLevel === 0;
-    const compressed = store
-      ? entry.data
-      : pako.deflateRaw(entry.data, { level: this.compressionLevel as any });
+    const compressed = store ? entry.data : this.compressRaw(entry.data);
     return {
       name: entry.name,
       nameBytes: encoder.encode(entry.name),
@@ -133,6 +132,15 @@ export class ZipWriter {
       crc32: this.calculateCRC32(entry.data),
       offset: 0
     };
+  }
+
+  private compressRaw(data: Uint8Array): Uint8Array {
+    if (isNode) {
+      // Node 使用原生 zlib；浏览器继续使用 pako
+      const zlib = require('zlib');
+      return zlib.deflateRawSync(data, { level: this.compressionLevel }) as Uint8Array;
+    }
+    return pako.deflateRaw(data, { level: this.compressionLevel as any });
   }
 
   private createLocalFileHeader(nameBytes: Uint8Array, method: number, zip64: boolean): Uint8Array {

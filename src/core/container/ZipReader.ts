@@ -1,4 +1,5 @@
 import pako from 'pako';
+import { isNode } from '../env/EnvDetector';
 
 export interface ZipEntryInfo {
   name: string;
@@ -274,7 +275,7 @@ export class ZipReader {
     if (entry.compressionMethod === 8) {
       let result: Uint8Array;
       try {
-        result = pako.inflateRaw(compressedData);
+        result = this.inflateRaw(compressedData);
       } catch (e) {
         const error = new Error(
           'Decompression failed for ' + name + ': ' + (e instanceof Error ? e.message : String(e))
@@ -300,6 +301,14 @@ export class ZipReader {
   /** 已累计解压的字节数。 */
   getTotalUncompressed(): number {
     return this.totalUncompressed;
+  }
+
+  private inflateRaw(data: Uint8Array): Uint8Array {
+    if (isNode) {
+      const zlib = require('zlib');
+      return zlib.inflateRawSync(data) as Uint8Array;
+    }
+    return pako.inflateRaw(data);
   }
 
   private accountUncompressed(name: string, size: number): void {
