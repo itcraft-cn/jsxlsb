@@ -9,6 +9,8 @@
 
 jsxlsb is a pure JavaScript XLSB (Excel Binary Workbook) reader/writer library that runs in both Node.js and the browser. Its fixed starting point is high-performance data output; reading was initially meant only for consuming templates, and high-performance reading followed naturally together with HTML/Canvas rendering.
 
+> **Threading model (important)**: this library runs on a **single JavaScript event-loop thread** and has no internal locks or thread pool. `XlsbWriter` / `XlsbReader` instances must not be shared across Workers/threads; use one instance per Worker for parallelism. All performance numbers are **single-threaded** measurements.
+
 ## 2. Requirements
 
 | Environment | Requirement |

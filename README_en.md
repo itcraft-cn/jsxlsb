@@ -4,6 +4,8 @@
 
 A pure JavaScript library for reading and writing XLSB (Excel Binary Workbook) files.
 
+> **Threading model (important)**: this library runs on a **single JavaScript event-loop thread** and has no internal locks or thread pool. `XlsbWriter` / `XlsbReader` instances must not be shared across Workers/threads; use one instance per Worker for parallelism. All performance numbers are **single-threaded** measurements.
+
 ## Design Positioning
 
 This library has a fixed starting point: **high-performance data output (writing)**. Reading was originally meant only for consuming templates. But once reading was in place, high-performance reading became a natural extension of the same core.

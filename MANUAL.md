@@ -9,6 +9,8 @@
 
 jsxlsb 是纯 JavaScript 实现的 XLSB（Excel Binary Workbook）读写库，同时支持 Node.js 与浏览器。设计出发点为高性能数据输出；读取最初用于读模板，读能力完备后自然延伸出高性能读，并提供 HTML/Canvas 渲染。
 
+> **线程模型（重要）**：本库运行在**单个 JavaScript 事件循环线程**上，不提供内部锁或线程池。`XlsbWriter` / `XlsbReader` 实例不可跨 Worker/线程并发共享；需要并行时，每个 Worker 使用独立实例和独立输出。文中性能数据均为**单线程**测量结果。
+
 ## 2. 环境要求
 
 | 环境 | 要求 |
