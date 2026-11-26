@@ -16,10 +16,12 @@ const INITIAL_CAPACITY = 1024;
  */
 export class Biff12Writer {
   private buffer: Uint8Array;
+  private view: DataView;
   private length: number = 0;
 
   constructor(initialCapacity: number = INITIAL_CAPACITY) {
     this.buffer = new Uint8Array(Math.max(16, initialCapacity));
+    this.view = new DataView(this.buffer.buffer, this.buffer.byteOffset, this.buffer.byteLength);
   }
 
   writeRecordHeader(recordType: number, recordSize: number): void {
@@ -51,8 +53,7 @@ export class Biff12Writer {
 
   writeDoubleLE(value: number): void {
     this.ensure(8);
-    const view = new DataView(this.buffer.buffer, this.buffer.byteOffset + this.length, 8);
-    view.setFloat64(0, value, true);
+    this.view.setFloat64(this.length, value, true);
     this.length += 8;
   }
 
@@ -80,11 +81,7 @@ export class Biff12Writer {
   /** 在指定偏移回填一个小端 u32（用于事后修补维度等字段）。 */
   setUint32At(offset: number, value: number): void {
     if (offset < 0 || offset + 4 > this.length) return;
-    const b = this.buffer;
-    b[offset] = value & 0xFF;
-    b[offset + 1] = (value >> 8) & 0xFF;
-    b[offset + 2] = (value >> 16) & 0xFF;
-    b[offset + 3] = (value >> 24) & 0xFF;
+    this.view.setUint32(offset, value, true);
   }
 
   writeCell(column: number, styleIndex: number = 0): void {
@@ -220,5 +217,6 @@ export class Biff12Writer {
     const next = new Uint8Array(capacity);
     next.set(this.buffer.subarray(0, this.length));
     this.buffer = next;
+    this.view = new DataView(next.buffer, next.byteOffset, next.byteLength);
   }
 }
