@@ -15,8 +15,11 @@ describe('Excel 日期序列号（1899-12-30 原点）', () => {
     expect(timestampToExcelDate(Date.UTC(1899, 11, 30))).toBe(0);
   });
 
-  it('1900-01-01 为序列号 2（Excel 1900 闰年 bug 口径）', () => {
-    expect(timestampToExcelDate(Date.UTC(1900, 0, 1))).toBe(2);
+  it('1900 闰年边界与 Excel 序列号一致', () => {
+    expect(timestampToExcelDate(Date.UTC(1900, 0, 1))).toBe(1);
+    expect(timestampToExcelDate(Date.UTC(1900, 1, 28))).toBe(59);
+    expect(timestampToExcelDate(Date.UTC(1900, 2, 1))).toBe(61);
+    expect(excelDateToTimestamp(1)).toBe(Date.UTC(1900, 0, 1));
   });
 
   it('2024-01-01 为序列号 45292', () => {
