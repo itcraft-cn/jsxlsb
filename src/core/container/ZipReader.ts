@@ -77,8 +77,30 @@ export class ZipReader {
     }
 
     const view = new DataView(this.buffer.buffer, this.buffer.byteOffset, this.buffer.byteLength);
-    const centralDirOffset = view.getUint32(pos + 16, true);
-    const entryCount = view.getUint16(pos + 8, true);
+    let centralDirOffset = view.getUint32(pos + 16, true);
+    let centralDirSize = view.getUint32(pos + 12, true);
+    let entryCount = view.getUint16(pos + 8, true);
+    let zip64 = false;
+
+    // ZIP64 EOCD locator 紧邻 EOCD 之前
+    if (pos >= 20 &&
+        this.buffer[pos - 20] === 0x50 && this.buffer[pos - 19] === 0x4B &&
+        this.buffer[pos - 18] === 0x06 && this.buffer[pos - 17] === 0x07) {
+      const eocd64Offset = readU64(view, pos - 20 + 8);
+      if (eocd64Offset + 56 > this.buffer.length) {
+        throw new Error('Invalid ZIP64 end of central directory offset');
+      }
+      if (this.buffer[eocd64Offset] !== 0x50 || this.buffer[eocd64Offset + 1] !== 0x4B ||
+          this.buffer[eocd64Offset + 2] !== 0x06 || this.buffer[eocd64Offset + 3] !== 0x06) {
+        throw new Error('Invalid ZIP64 end of central directory record');
+      }
+      entryCount = readU64(view, eocd64Offset + 32);
+      centralDirSize = readU64(view, eocd64Offset + 40);
+      centralDirOffset = readU64(view, eocd64Offset + 48);
+      zip64 = true;
+    } else if (entryCount === 0xFFFF || centralDirOffset === 0xFFFFFFFF || centralDirSize === 0xFFFFFFFF) {
+      throw new Error('ZIP64 end of central directory locator missing');
+    }
 
     if (entryCount > this.maxEntryCount) {
       throw new ZipLimitError(
@@ -107,18 +129,59 @@ export class ZipReader {
         throw new Error('Invalid central directory entry at ' + entryPos);
       }
 
-      const compressedSize = view.getUint32(entryPos + 20, true);
-      const uncompressedSize = view.getUint32(entryPos + 24, true);
+      let compressedSize = view.getUint32(entryPos + 20, true);
+      let uncompressedSize = view.getUint32(entryPos + 24, true);
       const nameLength = view.getUint16(entryPos + 28, true);
       const extraLength = view.getUint16(entryPos + 30, true);
       const commentLength = view.getUint16(entryPos + 32, true);
-      const localHeaderOffset = view.getUint32(entryPos + 42, true);
+      let localHeaderOffset = view.getUint32(entryPos + 42, true);
 
       const nameStart = entryPos + 46;
-      if (nameStart + nameLength > this.buffer.length) {
-        throw new Error(`Invalid central directory entry at ${entryPos}: name out of bounds`);
+      const extraStart = nameStart + nameLength;
+      const extraEnd = extraStart + extraLength;
+      if (extraEnd > this.buffer.length) {
+        throw new Error(`Invalid central directory entry at ${entryPos}: extra field out of bounds`);
       }
       const name = this.decodeString(nameStart, nameLength);
+
+      if (compressedSize === 0xFFFFFFFF ||
+          uncompressedSize === 0xFFFFFFFF ||
+          localHeaderOffset === 0xFFFFFFFF) {
+        let cursor = extraStart;
+        let resolved = false;
+        while (cursor + 4 <= extraEnd) {
+          const headerId = view.getUint16(cursor, true);
+          const headerSize = view.getUint16(cursor + 2, true);
+          cursor += 4;
+          if (cursor + headerSize > extraEnd) {
+            throw new Error(`Invalid ZIP64 extra field for '${name}'`);
+          }
+          if (headerId === 0x0001) {
+            let field = cursor;
+            if (uncompressedSize === 0xFFFFFFFF) {
+              uncompressedSize = readU64(view, field);
+              field += 8;
+            }
+            if (compressedSize === 0xFFFFFFFF) {
+              compressedSize = readU64(view, field);
+              field += 8;
+            }
+            if (localHeaderOffset === 0xFFFFFFFF) {
+              localHeaderOffset = readU64(view, field);
+              field += 8;
+            }
+            if (field > cursor + headerSize) {
+              throw new Error(`Truncated ZIP64 extra field for '${name}'`);
+            }
+            resolved = true;
+            break;
+          }
+          cursor += headerSize;
+        }
+        if (!resolved) {
+          throw new Error(`ZIP64 extra field missing for '${name}'`);
+        }
+      }
 
       if (uncompressedSize > this.maxEntrySize) {
         throw new ZipLimitError(
@@ -170,6 +233,9 @@ export class ZipReader {
       this.entryMap.set(name, entry);
 
       entryPos += 46 + nameLength + extraLength + commentLength;
+      if (entryPos > this.buffer.length) {
+        throw new Error('Invalid central directory: entry exceeds buffer');
+      }
     }
   }
 
@@ -261,6 +327,14 @@ export class ZipReader {
     const bytes = this.buffer.slice(offset, offset + length);
     return new TextDecoder().decode(bytes);
   }
+}
+
+function readU64(view: DataView, offset: number): number {
+  const value = view.getBigUint64(offset, true);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('ZIP64 value exceeds Number.MAX_SAFE_INTEGER');
+  }
+  return Number(value);
 }
 
 function resolveLimit(value: number | undefined, fallback: number): number {
