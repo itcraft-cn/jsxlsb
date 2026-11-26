@@ -23,6 +23,18 @@ export class SheetWriter {
   private streamingDimLastRowOffset: number = 0;
   private streamingLimits: SheetLimits | null = null;
 
+  private templateWriter: Biff12Writer | null = null;
+  private templateLimits: SheetLimits | null = null;
+  private templateStartRow: number = 0;
+  private templateStartCol: number = 0;
+  private templateCurrentRow: number = 0;
+  private templateTotalCols: number = 0;
+  private templateMaxRow: number = -1;
+  private templateMergeCells: MergeCell[] = [];
+  private templateDimLastRowOffset: number = 0;
+  private templateDimLastColOffset: number = 0;
+  private templateCellsByRow: Map<number, CellInfo[]> = new Map();
+
   constructor(sst: SharedStringsTable, stylesWriter?: any) {
     this.sst = sst;
     if (stylesWriter) {
@@ -67,7 +79,8 @@ export class SheetWriter {
     this.streamingLimits = limits;
 
     // 前导先写维度（last_row 先置 0），结束时按偏移回填。
-    this.streamingDimLastRowOffset = this.writeSheetHeader(this.streamingWriter, 0, columnCount);
+    const offsets = this.writeSheetHeader(this.streamingWriter, 0, columnCount);
+    this.streamingDimLastRowOffset = offsets.lastRowOffset;
     this.streamingWriter.writeEmptyRecord(RecordTypes.BrtBeginSheetData);
   }
 
@@ -109,8 +122,12 @@ export class SheetWriter {
     return result;
   }
 
-  /** 写入 sheet 前导，返回 BrtWsDim 中 last_row 字段的字节偏移（用于回填）。 */
-  private writeSheetHeader(w: Biff12Writer, rowCount: number, columnCount: number): number {
+  /** 写入 sheet 前导，返回 BrtWsDim 中 last_row / last_col 字段的字节偏移（用于回填）。 */
+  private writeSheetHeader(
+    w: Biff12Writer,
+    rowCount: number,
+    columnCount: number
+  ): { lastRowOffset: number; lastColOffset: number } {
     w.writeEmptyRecord(RecordTypes.BrtBeginSheet);
 
     this.writeBrtWsProp(w);
@@ -126,8 +143,11 @@ export class SheetWriter {
 
     this.writeViewRecords(w);
 
-    // type varint(2) + varsize(1) + first_row(4)
-    return dimOffset + 2 + 1 + 4;
+    // type varint(2) + varsize(1) + payload；last_row 在 payload+4，last_col 在 payload+12。
+    return {
+      lastRowOffset: dimOffset + 2 + 1 + 4,
+      lastColOffset: dimOffset + 2 + 1 + 12
+    };
   }
 
   private writeSheetFooter(w: Biff12Writer): void {
@@ -382,60 +402,155 @@ export class SheetWriter {
     templateMaxCol: number,
     mergeCells: MergeCell[]
   ): Uint8Array {
-    // 底层维度限制：与批量/流式写入使用同一策略（模板填充也受控）。
-    const limits = SheetLimits.begin(Math.max(templateMaxCol + 1, startCol + columnCount));
-    const totalCols = limits.columns();
-    const maxCol = totalCols - 1;
-    const totalRows = limits.rows(0, Math.max(templateMaxRow + 1, startRow + rowCount));
+    this.startTemplateStreaming(
+      startRow, startCol, columnCount,
+      templateCells, templateMaxRow, templateMaxCol, mergeCells
+    );
 
-    const w = new Biff12Writer();
-
-    this.writeSheetHeader(w, totalRows, totalCols);
-    w.writeEmptyRecord(RecordTypes.BrtBeginSheetData);
-
-    for (let row = 0; row < totalRows; row++) {
-      this.writeBrtRowHdr(w, row, totalCols);
-      this.writeTemplateCellsForRow(w, row, templateCells, startRow, rowCount, startCol, columnCount, maxCol);
-      this.writeFillCellsForRow(w, row, supplier, startRow, rowCount, startCol, columnCount, maxCol);
+    for (let i = 0; i < rowCount; i++) {
+      const absoluteRow = startRow + i;
+      const row: CellData[] = new Array<CellData>(columnCount);
+      for (let c = 0; c < columnCount; c++) {
+        row[c] = supplier.get(absoluteRow, startCol + c) || CellData.blank();
+      }
+      this.appendTemplateRows([row]);
     }
 
-    this.writeSheetFooterWithMerge(w, mergeCells);
-
-    return w.toUint8Array();
+    return this.finalizeTemplateStreaming();
   }
 
-  private writeTemplateCellsForRow(
-    w: Biff12Writer,
-    row: number,
-    templateCells: CellInfo[],
+  /**
+   * 开始模板流式填充：只写 sheet 前导与填充区之前的模板行，
+   * 不再把后续数据行整表驻留。
+   */
+  startTemplateStreaming(
     startRow: number,
-    rowCount: number,
     startCol: number,
     columnCount: number,
-    maxCol: number
+    templateCells: CellInfo[],
+    templateMaxRow: number,
+    templateMaxCol: number,
+    mergeCells: MergeCell[]
   ): void {
+    if (this.templateWriter) {
+      throw new Error('Template streaming already started');
+    }
+
+    const requestedCols = Math.max(templateMaxCol + 1, startCol + Math.max(0, columnCount));
+    const limits = SheetLimits.begin(requestedCols);
+    this.templateLimits = limits;
+    this.templateTotalCols = limits.columns();
+    this.templateStartRow = startRow;
+    this.templateStartCol = startCol;
+    this.templateCurrentRow = 0;
+    this.templateMaxRow = templateMaxRow;
+    this.templateMergeCells = mergeCells;
+
+    this.templateCellsByRow = new Map();
     for (const cell of templateCells) {
-      if (cell.col > maxCol) continue;
-      if (cell.row === row && this.isOutsideFillArea(cell.row, cell.col, startRow, rowCount, startCol, columnCount)) {
-        this.writeCellWithStyle(w, cell.row, cell.col, cell.data, cell.styleIndex);
+      const list = this.templateCellsByRow.get(cell.row);
+      if (list) {
+        list.push(cell);
+      } else {
+        this.templateCellsByRow.set(cell.row, [cell]);
       }
     }
+
+    const w = new Biff12Writer();
+    this.templateWriter = w;
+    const offsets = this.writeSheetHeader(w, 0, this.templateTotalCols);
+    this.templateDimLastRowOffset = offsets.lastRowOffset;
+    this.templateDimLastColOffset = offsets.lastColOffset;
+    w.writeEmptyRecord(RecordTypes.BrtBeginSheetData);
+
+    // 填充区之前的模板行/空行立即写出（受行上限策略约束）。
+    const preRows = this.templateLimits.rows(0, Math.max(0, startRow));
+    for (; this.templateCurrentRow < preRows; this.templateCurrentRow++) {
+      this.emitTemplateRow(this.templateCurrentRow, null);
+    }
   }
 
-  private writeFillCellsForRow(
-    w: Biff12Writer,
-    row: number,
-    supplier: CellDataSupplier,
-    startRow: number,
-    rowCount: number,
-    startCol: number,
-    columnCount: number,
-    maxCol: number
-  ): void {
-    if (row >= startRow && row < startRow + rowCount && startCol <= maxCol) {
-      const fillEnd = Math.min(startCol + columnCount - 1, maxCol);
-      for (let col = startCol; col <= fillEnd; col++) {
-        const data = supplier.get(row, col);
+  /**
+   * 追加一批填充数据行：边收边序列化，不在 SheetWriter 内累积整表。
+   */
+  appendTemplateRows(rows: CellData[][]): void {
+    if (!this.templateWriter || !this.templateLimits) {
+      throw new Error('Template streaming not started, call startTemplateStreaming() first');
+    }
+
+    for (const rowData of rows) {
+      const allowed = this.templateLimits.rows(this.templateCurrentRow, 1);
+      if (allowed <= 0) {
+        return;
+      }
+
+      const neededCols = this.templateStartCol + rowData.length;
+      if (neededCols > this.templateTotalCols) {
+        this.templateTotalCols = Math.max(
+          this.templateTotalCols,
+          SheetLimits.begin(neededCols).columns()
+        );
+      }
+
+      this.emitTemplateRow(this.templateCurrentRow, rowData);
+      this.templateCurrentRow++;
+    }
+  }
+
+  finalizeTemplateStreaming(): Uint8Array {
+    if (!this.templateWriter || !this.templateLimits) {
+      throw new Error('Template streaming not started');
+    }
+
+    const w = this.templateWriter;
+    let totalRows = Math.max(this.templateCurrentRow, this.templateMaxRow + 1);
+    totalRows = this.templateLimits.rows(0, totalRows);
+
+    for (; this.templateCurrentRow < totalRows; this.templateCurrentRow++) {
+      this.emitTemplateRow(this.templateCurrentRow, null);
+    }
+
+    const lastRow = totalRows > 0 ? totalRows - 1 : 0;
+    const lastCol = this.templateTotalCols > 0 ? this.templateTotalCols - 1 : 0;
+    w.setUint32At(this.templateDimLastRowOffset, lastRow);
+    w.setUint32At(this.templateDimLastColOffset, lastCol);
+
+    this.writeSheetFooterWithMerge(w, this.templateMergeCells);
+
+    const result = w.toUint8Array();
+    this.resetTemplateState();
+    return result;
+  }
+
+  private emitTemplateRow(row: number, fillRow: CellData[] | null): void {
+    const w = this.templateWriter;
+    if (!w) {
+      return;
+    }
+
+    this.writeBrtRowHdr(w, row, this.templateTotalCols);
+
+    const cells = this.templateCellsByRow.get(row);
+    const fillEnd = fillRow ? this.templateStartCol + fillRow.length : -1;
+
+    if (cells) {
+      for (const cell of cells) {
+        if (cell.col >= this.templateTotalCols) continue;
+        const inFillArea = fillRow !== null &&
+          cell.col >= this.templateStartCol &&
+          cell.col < fillEnd;
+        if (!inFillArea) {
+          this.writeCellWithStyle(w, cell.row, cell.col, cell.data, cell.styleIndex);
+        }
+      }
+    }
+
+    if (fillRow) {
+      const maxCol = this.templateTotalCols - 1;
+      for (let i = 0; i < fillRow.length; i++) {
+        const col = this.templateStartCol + i;
+        if (col > maxCol) break;
+        const data = fillRow[i];
         if (data && data.type && data.type !== CellType.BLANK) {
           this.writeCell(w, row, col, data);
         }
@@ -443,16 +558,14 @@ export class SheetWriter {
     }
   }
 
-  private isOutsideFillArea(
-    cellRow: number,
-    cellCol: number,
-    startRow: number,
-    rowCount: number,
-    startCol: number,
-    columnCount: number
-  ): boolean {
-    return cellRow < startRow || cellRow >= startRow + rowCount ||
-           cellCol < startCol || cellCol >= startCol + columnCount;
+  private resetTemplateState(): void {
+    this.templateWriter = null;
+    this.templateLimits = null;
+    this.templateCellsByRow.clear();
+    this.templateMergeCells = [];
+    this.templateCurrentRow = 0;
+    this.templateTotalCols = 0;
+    this.templateMaxRow = -1;
   }
 
   private writeCellWithStyle(w: Biff12Writer, row: number, col: number, data: CellData, styleIndex: number): void {

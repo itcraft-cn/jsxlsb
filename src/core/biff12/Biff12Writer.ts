@@ -3,17 +3,35 @@ import {
   writeVarInt,
   writeVarSize,
   writeIntLE,
-  writeDoubleLE,
-  writeXLWideString,
   encodeUTF16LE
 } from './VarInt';
 
+const INITIAL_CAPACITY = 1024;
+
+/**
+ * BIFF12 字节写入器。
+ *
+ * 内部使用按需倍增的 Uint8Array，不再使用 number[]：
+ * 同样 1 字节只占 1 字节内存，避免大表写入时约 8 倍的中间态放大。
+ */
 export class Biff12Writer {
-  private buffer: number[] = [];
+  private buffer: Uint8Array;
+  private length: number = 0;
+
+  constructor(initialCapacity: number = INITIAL_CAPACITY) {
+    this.buffer = new Uint8Array(Math.max(16, initialCapacity));
+  }
 
   writeRecordHeader(recordType: number, recordSize: number): void {
-    this.buffer.push(...writeVarInt(recordType));
-    this.buffer.push(...writeVarSize(recordSize));
+    const typeBytes = writeVarInt(recordType);
+    const sizeBytes = writeVarSize(recordSize);
+    this.ensure(typeBytes.length + sizeBytes.length);
+    for (let i = 0; i < typeBytes.length; i++) {
+      this.buffer[this.length++] = typeBytes[i];
+    }
+    for (let i = 0; i < sizeBytes.length; i++) {
+      this.buffer[this.length++] = sizeBytes[i];
+    }
   }
 
   writeEmptyRecord(recordType: number): void {
@@ -21,41 +39,64 @@ export class Biff12Writer {
   }
 
   writeIntLE(value: number): void {
-    this.buffer.push(...writeIntLE(value));
+    this.ensure(4);
+    const b = this.buffer;
+    let p = this.length;
+    b[p++] = value & 0xFF;
+    b[p++] = (value >> 8) & 0xFF;
+    b[p++] = (value >> 16) & 0xFF;
+    b[p++] = (value >> 24) & 0xFF;
+    this.length = p;
   }
 
   writeDoubleLE(value: number): void {
-    this.buffer.push(...writeDoubleLE(value));
+    this.ensure(8);
+    const view = new DataView(this.buffer.buffer, this.buffer.byteOffset + this.length, 8);
+    view.setFloat64(0, value, true);
+    this.length += 8;
   }
 
   writeBytes(bytes: number[] | Uint8Array): void {
-    if (Array.isArray(bytes)) {
-      this.buffer.push(...bytes);
-    } else {
-      for (let i = 0; i < bytes.length; i++) {
-        this.buffer.push(bytes[i]);
-      }
+    this.ensure(bytes.length);
+    if (bytes instanceof Uint8Array) {
+      this.buffer.set(bytes, this.length);
+      this.length += bytes.length;
+      return;
     }
+    const b = this.buffer;
+    let p = this.length;
+    for (let i = 0; i < bytes.length; i++) {
+      b[p++] = bytes[i];
+    }
+    this.length = p;
   }
 
   writeXLWideString(str: string): void {
-    this.buffer.push(...writeXLWideString(str));
+    const utf16le = encodeUTF16LE(str);
+    this.writeIntLE(str.length);
+    this.writeBytes(utf16le);
   }
 
   /** 在指定偏移回填一个小端 u32（用于事后修补维度等字段）。 */
   setUint32At(offset: number, value: number): void {
-    const bytes = writeIntLE(value);
-    for (let i = 0; i < 4; i++) {
-      this.buffer[offset + i] = bytes[i];
-    }
+    if (offset < 0 || offset + 4 > this.length) return;
+    const b = this.buffer;
+    b[offset] = value & 0xFF;
+    b[offset + 1] = (value >> 8) & 0xFF;
+    b[offset + 2] = (value >> 16) & 0xFF;
+    b[offset + 3] = (value >> 24) & 0xFF;
   }
 
   writeCell(column: number, styleIndex: number = 0): void {
     this.writeIntLE(column);
-    this.buffer.push(styleIndex & 0xFF);
-    this.buffer.push((styleIndex >> 8) & 0xFF);
-    this.buffer.push((styleIndex >> 16) & 0xFF);
-    this.buffer.push(0);
+    this.ensure(4);
+    const b = this.buffer;
+    let p = this.length;
+    b[p++] = styleIndex & 0xFF;
+    b[p++] = (styleIndex >> 8) & 0xFF;
+    b[p++] = (styleIndex >> 16) & 0xFF;
+    b[p++] = 0;
+    this.length = p;
   }
 
   writeBrtRowHdr(row: number, columnCount: number): void {
@@ -103,7 +144,8 @@ export class Biff12Writer {
   writeBrtCellBool(row: number, col: number, value: boolean, styleIndex: number = 0): void {
     this.writeRecordHeader(RecordTypes.BrtCellBool, 9);
     this.writeCell(col, styleIndex);
-    this.buffer.push(value ? 1 : 0);
+    this.ensure(1);
+    this.buffer[this.length++] = value ? 1 : 0;
   }
 
   writeBrtCellIsst(row: number, col: number, sstIndex: number, styleIndex: number = 0): void {
@@ -151,18 +193,32 @@ export class Biff12Writer {
   }
 
   toUint8Array(): Uint8Array {
-    return new Uint8Array(this.buffer);
+    return this.buffer.slice(0, this.length);
   }
 
   toArray(): number[] {
-    return this.buffer;
+    return Array.from(this.buffer.subarray(0, this.length));
   }
 
   size(): number {
-    return this.buffer.length;
+    return this.length;
   }
 
   reset(): void {
-    this.buffer = [];
+    this.length = 0;
+  }
+
+  private ensure(extra: number): void {
+    const required = this.length + extra;
+    if (required <= this.buffer.length) {
+      return;
+    }
+    let capacity = this.buffer.length;
+    while (capacity < required) {
+      capacity = capacity < 65536 ? capacity * 2 : capacity + (capacity >> 1);
+    }
+    const next = new Uint8Array(capacity);
+    next.set(this.buffer.subarray(0, this.length));
+    this.buffer = next;
   }
 }

@@ -11,6 +11,8 @@ export interface CanvasConfig {
   textColor: string;
   maxRenderRows: number;
   maxRenderColumns: number;
+  /** 列宽估算的采样行数（只测量前 N 行）。 */
+  sampleRows: number;
 }
 
 export const defaultCanvasConfig: CanvasConfig = {
@@ -25,5 +27,6 @@ export const defaultCanvasConfig: CanvasConfig = {
   headerBackgroundColor: '#f0f0f0',
   textColor: '#333333',
   maxRenderRows: 10000,
-  maxRenderColumns: 100
+  maxRenderColumns: 100,
+  sampleRows: 200
 };

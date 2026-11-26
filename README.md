@@ -19,7 +19,7 @@
 - **高 DPI 支持** - Canvas 渲染支持 Retina 显示屏
 - **自动列宽** - 根据内容自动计算列宽
 - **行列上限策略** - 16384 列 × 1048576 行，`Error` / `Cut` 可选
-- **压缩级别可调** - ZIP 压缩 0-9，默认 1（速度优先）
+- **压缩级别可调** - ZIP 压缩 0-9，默认 6（体积与速度均衡）
 - **模板填充** - 基于现有 XLSB 模板填充数据，支持标记定位与流式填充
 
 ## 安装
@@ -168,7 +168,7 @@ writer.close();                      // 完成并返回 Uint8Array（如果是 b
 ```javascript
 const writer = XlsbWriter.builder()
   .path('./output.xlsb')
-  .compressionLevel(6)   // 0=store，1-9=deflate；默认 1
+  .compressionLevel(6)   // 0=store，1-9=deflate；默认 6
   .build();
 
 const { MAX_COLUMNS, MAX_ROWS, OverflowBehavior, setOverflow } = require('jsxlsb');

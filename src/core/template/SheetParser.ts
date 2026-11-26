@@ -5,9 +5,9 @@ import {
   readIntLE,
   readDoubleLE,
   varIntSize,
-  varSizeSize,
-  decodeUTF16LE
+  varSizeSize
 } from '../biff12/VarInt';
+import { decodeRk, decodeInlineString } from '../biff12/CellCodec';
 import { SharedStringsTable } from '../sst/SharedStringsTable';
 import { CellData } from '../cell/CellData';
 
@@ -95,8 +95,10 @@ export class SheetParser {
             break;
 
           case RecordTypes.BrtCellBlank:
-            const colBlank = readIntLE(this.buffer, pos);
-            this.maxCol = Math.max(this.maxCol, colBlank);
+            if (recordSize >= 8) {
+              const colBlank = readIntLE(this.buffer, pos);
+              this.maxCol = Math.max(this.maxCol, colBlank);
+            }
             break;
 
           case RecordTypes.BrtMergeCell:
@@ -114,6 +116,7 @@ export class SheetParser {
   }
 
   private handleCellIsst(offset: number, size: number, row: number): void {
+    if (size < 12) return;
     const col = readIntLE(this.buffer, offset);
     const styleIndex = this.readStyleIndex(offset);
     const sstIdx = readIntLE(this.buffer, offset + 8);
@@ -125,10 +128,10 @@ export class SheetParser {
   }
 
   private handleCellSt(offset: number, size: number, row: number): void {
+    if (size < 12) return;
     const col = readIntLE(this.buffer, offset);
     const styleIndex = this.readStyleIndex(offset);
-    const sstIdx = readIntLE(this.buffer, offset + 8);
-    const text = this.sst.getString(sstIdx);
+    const text = decodeInlineString(this.buffer, offset, size);
     if (text) {
       this.cells.push({ row, col, data: CellData.text(text), styleIndex });
       this.maxCol = Math.max(this.maxCol, col);
@@ -136,6 +139,7 @@ export class SheetParser {
   }
 
   private handleCellReal(offset: number, size: number, row: number): void {
+    if (size < 16) return;
     const col = readIntLE(this.buffer, offset);
     const styleIndex = this.readStyleIndex(offset);
     const value = readDoubleLE(this.buffer, offset + 8);
@@ -144,15 +148,17 @@ export class SheetParser {
   }
 
   private handleCellRk(offset: number, size: number, row: number): void {
+    if (size < 12) return;
     const col = readIntLE(this.buffer, offset);
     const styleIndex = this.readStyleIndex(offset);
     const rkValue = readIntLE(this.buffer, offset + 8);
-    const value = this.decodeRk(rkValue);
+    const value = decodeRk(rkValue);
     this.cells.push({ row, col, data: CellData.number(value), styleIndex });
     this.maxCol = Math.max(this.maxCol, col);
   }
 
   private handleCellBool(offset: number, size: number, row: number): void {
+    if (size < 9) return;
     const col = readIntLE(this.buffer, offset);
     const styleIndex = this.readStyleIndex(offset);
     const value = this.buffer[offset + 8] !== 0;
@@ -161,6 +167,7 @@ export class SheetParser {
   }
 
   private handleMergeCell(offset: number, size: number): void {
+    if (size < 16) return;
     const rowFirst = readIntLE(this.buffer, offset);
     const rowLast = readIntLE(this.buffer, offset + 4);
     const colFirst = readIntLE(this.buffer, offset + 8);
@@ -175,30 +182,6 @@ export class SheetParser {
     return (this.buffer[offset + 4] & 0xFF) |
            ((this.buffer[offset + 5] & 0xFF) << 8) |
            ((this.buffer[offset + 6] & 0xFF) << 16);
-  }
-
-  private decodeRk(rkValue: number): number {
-    const isInt = (rkValue & 0x01) !== 0;
-    const div100 = (rkValue & 0x02) !== 0;
-
-    const valueBits = rkValue & 0xFFFFFFFC;
-
-    let value: number;
-    if (isInt) {
-      value = valueBits >> 2;
-    } else {
-      const buffer = new ArrayBuffer(8);
-      const view = new DataView(buffer);
-      view.setInt32(4, valueBits, true);
-      view.setInt32(0, 0, true);
-      value = view.getFloat64(0, true);
-    }
-
-    if (div100) {
-      value = value / 100.0;
-    }
-
-    return value;
   }
 
   getMaxRow(): number {

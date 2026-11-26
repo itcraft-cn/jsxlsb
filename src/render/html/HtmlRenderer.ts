@@ -3,8 +3,8 @@ import { CellData } from '../../core/cell/CellData';
 import { CellType } from '../../core/cell/CellType';
 import { HtmlConfig, defaultHtmlConfig } from './HtmlConfig';
 import { defaultStyles, applyStyles } from './HtmlStyles';
-import { formatCell, isDateFormat } from '../../utils/FormatUtils';
-import { excelDateToTimestamp } from '../../utils/DateUtils';
+import { formatCell } from '../../utils/FormatUtils';
+import { columnToLetter } from '../../utils/ColumnUtils';
 
 export class HtmlRenderer {
   private config: HtmlConfig;
@@ -16,7 +16,6 @@ export class HtmlRenderer {
 
   render(reader: XlsbReader, sheetIndex: number, config?: Partial<HtmlConfig>): HTMLTableElement {
     const finalConfig = { ...this.config, ...config };
-    const self = this;
 
     const table = document.createElement('table');
     table.className = `jsxlsb-table jsxlsb-theme-${finalConfig.theme}`;
@@ -47,7 +46,7 @@ export class HtmlRenderer {
       for (let col = 0; col < finalConfig.maxColumns; col++) {
         const colHeader = document.createElement('th');
         colHeader.className = 'jsxlsb-col-header';
-        colHeader.textContent = self.columnToLetter(col);
+        colHeader.textContent = columnToLetter(col);
         applyStyles(colHeader, defaultStyles.header);
         colHeader.style.width = `${finalConfig.cellWidth}px`;
         headerRow.appendChild(colHeader);
@@ -61,10 +60,13 @@ export class HtmlRenderer {
     const tbody = document.createElement('tbody');
     tbody.className = 'jsxlsb-body';
 
+    const bodyFragment = document.createDocumentFragment();
     let rowCount = 0;
+    let currentTr: HTMLTableRowElement | null = null;
 
     reader.forEachRow(sheetIndex, {
       onRowStart(rowIndex: number, columnCount: number) {
+        currentTr = null;
         if (rowCount >= finalConfig.maxRows) return;
 
         const tr = document.createElement('tr');
@@ -77,15 +79,12 @@ export class HtmlRenderer {
         applyStyles(rowHeader, defaultStyles.header);
         tr.appendChild(rowHeader);
 
-        tbody.appendChild(tr);
+        bodyFragment.appendChild(tr);
+        currentTr = tr;
       },
       onCell(row: number, col: number, cellData: CellData) {
-        if (rowCount >= finalConfig.maxRows) return;
+        if (!currentTr) return;
         if (col >= finalConfig.maxColumns) return;
-
-        const rows = tbody.querySelectorAll('.jsxlsb-row');
-        const tr = rows[rows.length - 1];
-        if (!tr) return;
 
         const td = document.createElement('td');
         td.className = 'jsxlsb-cell';
@@ -113,13 +112,15 @@ export class HtmlRenderer {
         }
 
         td.style.width = `${finalConfig.cellWidth}px`;
-        tr.appendChild(td);
+        currentTr.appendChild(td);
       },
       onRowEnd(rowIndex: number) {
         rowCount++;
+        currentTr = null;
       }
     });
 
+    tbody.appendChild(bodyFragment);
     table.appendChild(tbody);
 
     return table;
@@ -132,15 +133,5 @@ export class HtmlRenderer {
 
   setStyles(styles: Record<string, string>): void {
     this.customStyles = styles;
-  }
-
-  private columnToLetter(col: number): string {
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    if (col < 26) {
-      return letters[col];
-    }
-    const firstLetter = Math.floor(col / 26) - 1;
-    const secondLetter = col % 26;
-    return letters[firstLetter] + letters[secondLetter];
   }
 }

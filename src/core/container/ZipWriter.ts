@@ -5,7 +5,7 @@ export interface ZipEntryData {
   data: Uint8Array;
 }
 
-export const DEFAULT_COMPRESSION_LEVEL = 1;
+export const DEFAULT_COMPRESSION_LEVEL = 6;
 
 export class ZipWriter {
   private entries: ZipEntryData[] = [];

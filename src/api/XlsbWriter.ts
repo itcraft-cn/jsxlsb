@@ -1,12 +1,12 @@
 import { CellData } from '../core/cell/CellData';
-import { ZipWriter } from '../core/container/ZipWriter';
+import { ZipWriter, DEFAULT_COMPRESSION_LEVEL } from '../core/container/ZipWriter';
 import { ZipReader } from '../core/container/ZipReader';
 import { SharedStringsTable } from '../core/sst/SharedStringsTable';
 import { WorkbookWriter } from '../core/workbook/WorkbookWriter';
 import { SheetWriter, CellDataSupplier } from '../core/sheet/SheetWriter';
 import { StylesWriter } from '../core/style/StylesWriter';
 import { TemplateReader } from '../core/template/TemplateReader';
-import { SheetParser, CellInfo, MergeCell, MarkerPosition } from '../core/template/SheetParser';
+import { SheetParser } from '../core/template/SheetParser';
 import { ContentTypes } from '../core/xml/ContentTypes';
 import { RelsGenerator } from '../core/xml/RelsGenerator';
 import { XmlGenerator } from '../core/xml/XmlGenerator';
@@ -17,7 +17,7 @@ export interface XlsbWriterOptions {
   buffer?: boolean;
   templatePath?: string;
   templateBuffer?: Uint8Array;
-  /** ZIP 压缩级别：0=store，1-9=deflate；默认 1（速度优先）。 */
+  /** ZIP 压缩级别：0=store，1-9=deflate；默认 6（体积与速度均衡）。 */
   compressionLevel?: number;
 }
 
@@ -44,14 +44,9 @@ export class XlsbWriter {
   private fillStartRow: number = 0;
   private fillStartCol: number = 0;
   private fillRowCount: number = 0;
-  private streamingTemplateCells: CellInfo[] = [];
-  private streamingTemplateMaxRow: number = 0;
-  private streamingTemplateMaxCol: number = 0;
-  private streamingMergeCells: MergeCell[] = [];
-  private streamingAccumulatedData: any[][] = [];
 
   private constructor(options: XlsbWriterOptions) {
-    this.container = new ZipWriter(options.compressionLevel ?? 1);
+    this.container = new ZipWriter(options.compressionLevel ?? DEFAULT_COMPRESSION_LEVEL);
     this.sharedStrings = new SharedStringsTable();
     this.stylesWriter = new StylesWriter();
     this.workbookWriter = new WorkbookWriter();
@@ -71,6 +66,11 @@ export class XlsbWriter {
       this.templateSheetCount = this.templateReader.getSheetCount();
       this.copyTemplateStyles();
     }
+  }
+
+  /** 供 Builder / 外部创建实例（构造函数保持私有）。 */
+  static create(options: XlsbWriterOptions): XlsbWriter {
+    return new XlsbWriter(options);
   }
 
   private loadTemplateFile(path: string): Uint8Array {
@@ -125,7 +125,7 @@ export class XlsbWriter {
     }
 
     const rowCount = data.length;
-    const columnCount = rowCount > 0 ? data[0].length : 0;
+    const columnCount = maxRowWidth(data);
 
     const supplier: CellDataSupplier = {
       get(row: number, col: number): CellData | null {
@@ -178,6 +178,43 @@ export class XlsbWriter {
     this.currentRowCount += data.length;
   }
 
+  /** 追加单行（迭代写入路径，不要求调用方聚合整批）。 */
+  writeRow(row: CellData[]): void {
+    if (!this.currentSheetName) {
+      throw new Error('Sheet not started, call startSheet() first');
+    }
+
+    const startRow = this.currentRowCount;
+    const supplier: CellDataSupplier = {
+      get(rowIndex: number, col: number): CellData | null {
+        if (rowIndex === startRow && col < row.length) {
+          return row[col];
+        }
+        return null;
+      }
+    };
+
+    this.sheetWriter.appendRows(supplier, startRow, 1, this.currentColumnCount);
+    this.currentRowCount++;
+  }
+
+  /**
+   * 从任意 Iterable 写入行；内部按 512 行分块，避免调用方构造整表数组。
+   */
+  writeRowsIterable(rows: Iterable<CellData[]>): void {
+    let chunk: CellData[][] = [];
+    for (const row of rows) {
+      chunk.push(row);
+      if (chunk.length >= 512) {
+        this.writeRows(chunk);
+        chunk = [];
+      }
+    }
+    if (chunk.length > 0) {
+      this.writeRows(chunk);
+    }
+  }
+
   endSheet(): void {
     if (!this.currentSheetName) {
       throw new Error('Sheet not started');
@@ -222,28 +259,18 @@ export class XlsbWriter {
     const templateMaxCol = parser.getMaxCol();
     const mergeCells = parser.getMergeCells();
 
-    const rowCount = dataList.length;
-    const columnCount = dataList.length > 0 ? Math.max(dataList[0].length, parser.getMaxCol() + 1 - startCol) : 4;
+    const columnCount = Math.max(maxRowWidth(dataList), templateMaxCol + 1 - startCol, 0);
 
-    const supplier: CellDataSupplier = {
-      get(row: number, col: number): CellData | null {
-        const index = row - startRow;
-        if (index >= 0 && index < dataList.length) {
-          const rowData = dataList[index];
-          const colIndex = col - startCol;
-          if (colIndex >= 0 && colIndex < rowData.length) {
-            return SheetParser.toCellData(rowData[colIndex]);
-          }
-        }
-        return CellData.blank();
-      }
-    };
-
-    const sheetData = this.sheetWriter.writeSheetWithTemplate(
-      supplier, rowCount, columnCount,
-      startRow, startCol,
+    this.sheetWriter.startTemplateStreaming(
+      startRow, startCol, columnCount,
       templateCells, templateMaxRow, templateMaxCol, mergeCells
     );
+
+    for (const row of dataList) {
+      this.sheetWriter.appendTemplateRows([toCellRow(row)]);
+    }
+
+    const sheetData = this.sheetWriter.finalizeTemplateStreaming();
 
     this.container.addEntry(`xl/worksheets/sheet${sheetIndex + 1}.bin`, sheetData);
     this.sheetCount++;
@@ -281,11 +308,16 @@ export class XlsbWriter {
     this.fillRowCount = 0;
 
     const parser = this.templateReader!.parseSheet(sheetIndex);
-    this.streamingTemplateCells = parser.parse();
-    this.streamingTemplateMaxRow = parser.getMaxRow();
-    this.streamingTemplateMaxCol = parser.getMaxCol();
-    this.streamingMergeCells = parser.getMergeCells();
-    this.streamingAccumulatedData = [];
+    const templateCells = parser.parse();
+    const templateMaxRow = parser.getMaxRow();
+    const templateMaxCol = parser.getMaxCol();
+    const mergeCells = parser.getMergeCells();
+    const columnCount = Math.max(templateMaxCol + 1 - startCol, 0);
+
+    this.sheetWriter.startTemplateStreaming(
+      startRow, startCol, columnCount,
+      templateCells, templateMaxRow, templateMaxCol, mergeCells
+    );
   }
 
   fillRows(dataList: any[][]): void {
@@ -297,10 +329,11 @@ export class XlsbWriter {
       throw new Error('Fill not started, call startFill() first');
     }
 
+    // 边收边写：这里只转换当前批次，不累积整表数据。
     for (const row of dataList) {
-      this.streamingAccumulatedData.push(row);
+      this.sheetWriter.appendTemplateRows([toCellRow(row)]);
+      this.fillRowCount++;
     }
-    this.fillRowCount = this.streamingAccumulatedData.length;
   }
 
   endFill(): void {
@@ -312,40 +345,13 @@ export class XlsbWriter {
       throw new Error('Fill not started');
     }
 
-    const rowCount = this.streamingAccumulatedData.length;
-    const columnCount = Math.max(
-      this.streamingTemplateMaxCol + 1 - this.fillStartCol,
-      rowCount > 0 ? this.streamingAccumulatedData[0].length : 4
-    );
-
-    const self = this;
-    const supplier: CellDataSupplier = {
-      get(row: number, col: number): CellData | null {
-        const index = row - self.fillStartRow;
-        if (index >= 0 && index < self.streamingAccumulatedData.length) {
-          const rowData = self.streamingAccumulatedData[index];
-          const colIndex = col - self.fillStartCol;
-          if (colIndex >= 0 && colIndex < rowData.length) {
-            return SheetParser.toCellData(rowData[colIndex]);
-          }
-        }
-        return CellData.blank();
-      }
-    };
-
-    const sheetData = this.sheetWriter.writeSheetWithTemplate(
-      supplier, rowCount, columnCount,
-      this.fillStartRow, this.fillStartCol,
-      this.streamingTemplateCells, this.streamingTemplateMaxRow, this.streamingTemplateMaxCol,
-      this.streamingMergeCells
-    );
+    const sheetData = this.sheetWriter.finalizeTemplateStreaming();
 
     this.container.addEntry(`xl/worksheets/sheet${this.currentFillSheetIndex + 1}.bin`, sheetData);
     this.sheetCount++;
 
     this.currentFillSheetIndex = -1;
-    this.streamingAccumulatedData = [];
-    this.streamingTemplateCells = [];
+    this.fillRowCount = 0;
   }
 
   close(): Uint8Array | void {
@@ -454,13 +460,31 @@ class XlsbWriterBuilder {
     return this;
   }
 
-  /** ZIP 压缩级别：0=store，1-9=deflate；默认 1（速度优先）。 */
+  /** ZIP 压缩级别：0=store，1-9=deflate；默认 6（体积与速度均衡）。 */
   compressionLevel(level: number): XlsbWriterBuilder {
     this.options.compressionLevel = level;
     return this;
   }
 
   build(): XlsbWriter {
-    return new XlsbWriter(this.options);
+    return XlsbWriter.create(this.options);
   }
+}
+
+function maxRowWidth(rows: ReadonlyArray<ReadonlyArray<unknown>>): number {
+  let max = 0;
+  for (const row of rows) {
+    if (Array.isArray(row) && row.length > max) {
+      max = row.length;
+    }
+  }
+  return max;
+}
+
+function toCellRow(row: ReadonlyArray<unknown>): CellData[] {
+  const result = new Array<CellData>(row.length);
+  for (let i = 0; i < row.length; i++) {
+    result[i] = SheetParser.toCellData(row[i]);
+  }
+  return result;
 }

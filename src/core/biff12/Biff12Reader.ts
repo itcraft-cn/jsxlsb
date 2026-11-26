@@ -1,4 +1,5 @@
 import { RecordTypes } from './RecordTypes';
+import { decodeRk } from './CellCodec';
 import {
   readVarInt,
   readVarSize,
@@ -130,29 +131,4 @@ export function parseBrtSSTItem(data: Uint8Array): string {
   const flags = data[0];
   const charCount = readIntLE(data, 1);
   return decodeUTF16LE(data, 5, charCount);
-}
-
-function decodeRk(rk: number): number {
-  const isInt = (rk & 2) !== 0;
-  const div100 = (rk & 1) !== 0;
-  let value: number;
-
-  if (isInt) {
-    value = (rk >> 2);
-    if (rk & 0x80000000) {
-      value = value - 0x20000000;
-    }
-  } else {
-    const buffer = new ArrayBuffer(8);
-    const view = new DataView(buffer);
-    view.setInt32(4, (rk & 0xFFFFFFFC), true);
-    view.setInt32(0, 0, true);
-    value = view.getFloat64(0, true);
-  }
-
-  if (div100) {
-    value = value / 100;
-  }
-
-  return value;
 }

@@ -83,7 +83,7 @@ setOverflow(OverflowBehavior.Cut, OverflowBehavior.Error);
 
 const writer = XlsbWriter.builder()
   .path('./output.xlsb')
-  .compressionLevel(6)   // 0=store, 1-9=deflate; default 1
+  .compressionLevel(6)   // 0=store, 1-9=deflate; default 6
   .build();
 ```
 

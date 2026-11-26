@@ -19,7 +19,7 @@ Viewed from this narrow, output-oriented angle, XLSX is simply not needed — XL
 - **High DPI Support** - Canvas renderer supports retina displays
 - **Auto Column Width** - Automatically calculates column widths based on content
 - **Row/Column Limit Policy** - 16384 columns × 1048576 rows, `Error` or `Cut`
-- **Configurable Compression** - ZIP level 0-9, default 1 (speed first)
+- **Configurable Compression** - ZIP level 0-9, default 6 (balanced)
 - **Template Filling** - Fill data into an existing XLSB template, by marker or stream
 
 ## Installation
@@ -168,7 +168,7 @@ Compression level and row/column limits:
 ```javascript
 const writer = XlsbWriter.builder()
   .path('./output.xlsb')
-  .compressionLevel(6)   // 0=store, 1-9=deflate; default 1
+  .compressionLevel(6)   // 0=store, 1-9=deflate; default 6
   .build();
 
 const { MAX_COLUMNS, MAX_ROWS, OverflowBehavior, setOverflow } = require('jsxlsb');
