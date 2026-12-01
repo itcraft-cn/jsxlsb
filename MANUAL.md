@@ -92,6 +92,7 @@ const writer = XlsbWriter.builder()
 - 上限常量：`MAX_COLUMNS = 16384`、`MAX_ROWS = 1048576`
 - `Error` 抛 `LimitExceededError`，`Cut` 静默截断
 - 批量写、流式写、模板填充均受同一策略约束
+- 输出超过经典 ZIP 上限（偏移 4GB 或条目数 65535）时自动切换 ZIP64，无需额外配置
 
 ### 4.4 模板填充
 
@@ -133,6 +134,30 @@ writer.close();
 - 模板模式只能填充模板已有工作表；`close()` 时保留模板的样式与结构
 - 模板填充与批量/流式写共用行列上限策略
 
+### 4.5 分页读取与安全上限
+
+分页读取共享每个工作表的顺序游标与解压缓存：顺序翻页不重复扫描，回退到更早的行时自动重置游标。
+
+```javascript
+const dimension = reader.getSheetDimension(0);        // { rowCount, columnCount }，只读 BrtWsDim
+const page = reader.readRowsWithIndex(0, 1000, 500);  // [{ row, cells }, ...]，保留真实行号
+```
+
+处理不受信任的文件时，可设置 ZIP 解压上限：
+
+```javascript
+const { ZipReader } = require('jsxlsb');
+
+const zip = new ZipReader(buffer, {
+  maxEntrySize: 64 * 1024 * 1024,   // 单条目解压上限，默认 256MB
+  maxTotalSize: 256 * 1024 * 1024,  // 累计解压上限，默认 1GB
+  maxEntryCount: 10000              // 中央目录条目数上限，默认 10 万
+});
+```
+
+- 超限抛 `ZipLimitError`，`limit` 取值为 `entry-size` / `total-size` / `entry-count`
+- `XlsbReader` 内部使用默认上限；需要自定义时先用 `ZipReader` 解包，再传给 `XlsbReader.builder().buffer()`
+
 ## 5. 浏览器用法
 
 ```html
@@ -172,12 +197,26 @@ CellData.currency(5000)             // ￥5,000.00
 CellData.time(timestamp)            // h:mm:ss
 ```
 
+### XlsbReader
+
+```javascript
+reader.getSheetInfos();                            // 工作表信息
+reader.getSheetDimension(sheetIndex);              // { rowCount, columnCount }
+reader.forEachRow(sheetIndex, handler);            // 流式读取
+reader.readRows(sheetIndex, startRow, batchSize);  // 分页读取
+reader.readRowsWithIndex(sheetIndex, startRow, batchSize);  // 分页读取并保留行号
+reader.getStyles();                                // StylesReader
+reader.close();
+```
+
 ### XlsbWriter
 
 ```javascript
 writer.writeBatch(sheetName, data);            // 写入整张工作表
 writer.startSheet(sheetName, columnCount);     // 开始流式写入
-writer.writeRows(data);                        // 追加行
+writer.writeRow(row);                          // 追加单行
+writer.writeRows(data);                        // 追加多行
+writer.writeRowsIterable(rows);                // 追加任意可迭代行序列
 writer.endSheet();                             // 结束工作表
 writer.close();                                // 完成（buffer 模式返回 Uint8Array）
 ```
@@ -203,6 +242,8 @@ excelDateToTimestamp(46131.401);              // JS 时间戳
 | 日期 | `m/d/yy` | 4/20/26 |
 | 日期时间 | `m/d/yy h:mm` | 4/20/26 17:04 |
 | 时间 | `h:mm:ss` | 17:04:35 |
+
+日期序列号以 1899-12-30 为原点，并保留 Excel 的 1900 闰年 bug：`2024-01-01` 对应 `45292`，`1900-03-01` 之前的值会差 1 天。
 
 ## 8. 限制
 

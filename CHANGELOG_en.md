@@ -13,6 +13,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - (TBD)
 
+## [1.2.0] - 2026-12-01
+
+### Added
+
+- ZIP64 support: the writer emits ZIP64 EOCD, locator and entry extra fields when offsets or sizes overflow; the reader parses ZIP64 EOCD and entry extra fields
+- Finer streaming writes: `XlsbWriter.writeRow()` and `writeRowsIterable()`; `fillRows` writes as it receives
+- Sequential read cursor: `SheetReader.readRange` plus per-sheet inflate cache; new `XlsbReader.getSheetDimension()` and `readRowsWithIndex()`
+- ZIP inflate safety limits: `ZipReaderOptions` with `maxEntrySize` (default 256MB), `maxTotalSize` (default 1GB) and `maxEntryCount` (default 100k); exceeding them throws `ZipLimitError`
+- Unified cell codec `CellCodec`, exporting `decodeRk`, `decodeInlineString` and `columnToLetter`
+- 26 new vitest cases (dates, pagination, Canvas, template fill/parse, ZIP64, ZIP limits) and a pagination benchmark
+
+### Fixed
+
+- Date serial origin unified to 1899-12-30, removing the ±1 compensation and honouring Excel's 1900 leap-year bug (2024-01-01 = 45292)
+- `BrtCellSt` parsed via charCount and UTF-16 at offset+12, with length validation
+- RK decoding unified in `decodeRk` (bit1=fInt, bit0=fX100), shared by read, write and template paths
+- HTML rendering appends row by row with `DocumentFragment`, dropping the full-table `querySelectorAll`
+- Canvas now uses viewport page caching and column width sampling; fixes scroll range, listener leaks and scale accumulation
+
+### Performance
+
+- `Biff12Writer` grows in Uint8Array chunks instead of reallocating repeatedly
+- ZIP compression uses native `zlib.deflateRawSync` on Node.js; browsers keep pako
+- The writer caches its `DataView` instead of rebuilding it per cell
+
+### Changed
+
+- Default ZIP compression level is 6, consistent with the implementation and docs
+- Docs: added notes on the single-thread model and performance measurement baseline
+- Version: released 1.2.0
+
 ## [1.1.0] - 2026-11-09
 
 ### Added
@@ -135,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date | Description |
 |---------|------|-------------|
+| 1.2.0 | 2026-12-01 | ZIP64, ZIP inflate safety limits, paged cursors, finer streaming writes, date alignment |
 | 1.1.0 | 2026-11-09 | Template filling, row/column limits, configurable compression |
 | 1.0.0 | 2026-04-22 | Initial release with read/write/render |
 
@@ -145,5 +177,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [ ] Style system expansion (fonts, borders, fills)
 - [ ] Formula support
 - [ ] Chart rendering
-- [ ] Streaming write for large datasets
 - [ ] Worker thread support for heavy operations

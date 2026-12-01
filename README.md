@@ -34,6 +34,8 @@
 - **自动列宽** - 根据内容自动计算列宽
 - **行列上限策略** - 16384 列 × 1048576 行，`Error` / `Cut` 可选
 - **压缩级别可调** - ZIP 压缩 0-9，默认 6（体积与速度均衡）
+- **ZIP64 支持** - 偏移或体积超过经典 ZIP 上限时自动切换 ZIP64
+- **读取安全上限** - 单条目、累计解压量与条目数上限，超限抛 `ZipLimitError`
 - **模板填充** - 基于现有 XLSB 模板填充数据，支持标记定位与流式填充
 
 ## 安装
@@ -158,11 +160,30 @@ const reader = await XlsbReader.fromFile(file);
 
 // 方法
 reader.getSheetInfos();           // 返回工作表信息数组
+reader.getSheetDimension(index);  // 只读 BrtWsDim，返回 { rowCount, columnCount }
 reader.forEachRow(sheetIndex, handler);  // 流式读取
 reader.readRows(sheetIndex, startRow, batchSize);  // 分页读取
+reader.readRowsWithIndex(sheetIndex, startRow, batchSize);  // 分页并保留真实行号
 reader.getStyles();               // 返回 StylesReader
 reader.close();
 ```
+
+`readRows` 与 `readRowsWithIndex` 共用每个工作表的顺序游标与解压缓存：顺序翻页不会重复扫描已读记录，回退到更早的行时自动重置游标。
+
+ZIP 解压安全上限（适用于不受信任的输入文件）：
+
+```javascript
+const { ZipReader } = require('jsxlsb');
+
+const zip = new ZipReader(buffer, {
+  maxEntrySize: 64 * 1024 * 1024,   // 单条目解压后上限，默认 256MB
+  maxTotalSize: 256 * 1024 * 1024,  // 累计解压上限，默认 1GB
+  maxEntryCount: 10000              // 中央目录条目数上限，默认 10 万
+});
+```
+
+- 超限抛 `ZipLimitError`，携带 `limit`（`entry-size` / `total-size` / `entry-count`）、`actual`、`max`
+- `XlsbReader` 内部使用默认上限；需要自定义时直接用 `ZipReader` 解包后再传入 `XlsbReader.builder().buffer()`
 
 ### XlsbWriter
 
@@ -172,7 +193,9 @@ const writer = XlsbWriter.builder().buffer().build();  // 返回 Uint8Array
 
 writer.writeBatch(sheetName, data);  // 写入整个工作表
 writer.startSheet(sheetName, columnCount);  // 开始流式写入
-writer.writeRows(data);              //追加行
+writer.writeRow(row);                // 追加单行
+writer.writeRows(data);              // 追加多行
+writer.writeRowsIterable(rows);      // 追加任意可迭代行序列（生成器友好）
 writer.endSheet();                   // 结束工作表
 writer.close();                      // 完成并返回 Uint8Array（如果是 buffer 模式）
 ```
@@ -293,6 +316,8 @@ excelDateToTimestamp(46131.401);  // 返回 JavaScript 时间戳
 | `m/d/yy` | 4/20/26 |
 | `m/d/yy h:mm` | 4/20/26 17:04 |
 | `h:mm:ss` | 17:04:35 |
+
+日期序列号以 1899-12-30 为原点，并保留 Excel 的 1900 闰年 bug：`2024-01-01` 对应 `45292`，`1900-03-01` 之前的值会差 1 天。
 
 ## 示例
 
