@@ -13,6 +13,37 @@
 
 - （待补充）
 
+## [1.2.0] - 2026-12-01
+
+### 新增
+
+- ZIP64 支持：写入端在偏移或体积超限时输出 ZIP64 EOCD、定位记录与条目扩展字段；读取端解析 ZIP64 EOCD 与条目扩展字段
+- 流式写入细化：新增 `XlsbWriter.writeRow()` 与 `writeRowsIterable()`，`fillRows` 边接收边写入
+- 读取顺序游标：`SheetReader.readRange` 与每工作表解压缓存；新增 `XlsbReader.getSheetDimension()`、`readRowsWithIndex()`
+- ZIP 解压安全上限：`ZipReaderOptions` 提供 `maxEntrySize`（默认 256MB）、`maxTotalSize`（默认 1GB）、`maxEntryCount`（默认 10 万），超限抛 `ZipLimitError`
+- 统一单元格编解码 `CellCodec`，导出 `decodeRk`、`decodeInlineString`、`columnToLetter`
+- 新增 26 个 vitest 用例（日期、分页、Canvas、模板填充与解析、ZIP64、ZIP 上限）与分页基准脚本
+
+### 修复
+
+- 日期序列号原点统一为 1899-12-30，删除 ±1 补偿，并对齐 Excel 1900 闰年 bug（2024-01-01 = 45292）
+- `BrtCellSt` 按 charCount 与 UTF-16（offset+12）解析，并校验长度
+- RK 解码统一到 `decodeRk`（bit1=fInt，bit0=fX100），读写与模板路径共用
+- HTML 渲染改为逐行追加 + `DocumentFragment`，移除全表 `querySelectorAll`
+- Canvas 改为视口分页缓存与列宽采样，修正滚动区间、监听器泄漏与 scale 累乘
+
+### 性能
+
+- `Biff12Writer` 改为 Uint8Array 分块增长，避免频繁扩容
+- Node.js 环境 ZIP 压缩改用原生 `zlib.deflateRawSync`，浏览器保留 pako
+- 写入器缓存 `DataView`，避免逐单元格重建
+
+### 变更
+
+- 默认 ZIP 压缩级别为 6，与实现及文档保持一致
+- 文档：补充单线程模型与性能口径说明
+- 版本：发布 1.2.0
+
 ## [1.1.0] - 2026-11-09
 
 ### 新增
@@ -132,6 +163,7 @@
 
 | 版本 | 日期 | 描述 |
 |------|------|------|
+| 1.2.0 | 2026-12-01 | ZIP64、ZIP 解压安全上限、分页游标与流式写入细化、日期对齐 |
 | 1.1.0 | 2026-11-09 | 模板填充、行列上限策略、可配置压缩级别 |
 | 1.0.0 | 2026-04-22 | 首次发布，含读/写/渲染 |
 
@@ -142,7 +174,6 @@
 - [ ] 样式系统扩展（字体、边框、填充）
 - [ ] 公式支持
 - [ ] 图表渲染
-- [ ] 大数据集流式写入
 - [ ] 重操作的工作线程支持
 
 ## 相关文档

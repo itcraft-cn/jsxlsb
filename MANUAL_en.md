@@ -92,6 +92,7 @@ const writer = XlsbWriter.builder()
 - Limits: `MAX_COLUMNS = 16384`, `MAX_ROWS = 1048576`
 - `Error` throws `LimitExceededError`; `Cut` silently truncates
 - Batch writes, streaming writes and template filling share the same policy
+- Output exceeding classic ZIP limits (4GB offset or 65535 entries) switches to ZIP64 automatically, with no extra configuration
 
 ### 4.4 Template Filling
 
@@ -133,6 +134,30 @@ writer.close();
 - Template mode can only fill the template's existing sheets; template styles and layout are preserved on `close()`
 - Template filling shares the row/column limit policy with batch and streaming writes
 
+### 4.5 Paged Reading and Safety Limits
+
+Paged reads share a per-sheet sequential cursor and inflate cache: paging forward does not rescan, and seeking back to an earlier row resets the cursor automatically.
+
+```javascript
+const dimension = reader.getSheetDimension(0);        // { rowCount, columnCount }, BrtWsDim only
+const page = reader.readRowsWithIndex(0, 1000, 500);  // [{ row, cells }, ...] with real row indices
+```
+
+For untrusted files, set ZIP inflate limits:
+
+```javascript
+const { ZipReader } = require('jsxlsb');
+
+const zip = new ZipReader(buffer, {
+  maxEntrySize: 64 * 1024 * 1024,   // per-entry inflated cap, default 256MB
+  maxTotalSize: 256 * 1024 * 1024,  // cumulative inflated cap, default 1GB
+  maxEntryCount: 10000              // central directory entry cap, default 100k
+});
+```
+
+- Exceeding a limit throws `ZipLimitError` with `limit` set to `entry-size` / `total-size` / `entry-count`
+- `XlsbReader` uses the defaults internally; to customize, unpack with `ZipReader` and pass the result to `XlsbReader.builder().buffer()`
+
 ## 5. Browser Usage
 
 ```html
@@ -172,12 +197,26 @@ CellData.currency(5000)             // ￥5,000.00
 CellData.time(timestamp)            // h:mm:ss
 ```
 
+### XlsbReader
+
+```javascript
+reader.getSheetInfos();                            // sheet information
+reader.getSheetDimension(sheetIndex);              // { rowCount, columnCount }
+reader.forEachRow(sheetIndex, handler);            // stream reading
+reader.readRows(sheetIndex, startRow, batchSize);  // paged reading
+reader.readRowsWithIndex(sheetIndex, startRow, batchSize);  // paged reading with row indices
+reader.getStyles();                                // StylesReader
+reader.close();
+```
+
 ### XlsbWriter
 
 ```javascript
 writer.writeBatch(sheetName, data);            // write entire worksheet
 writer.startSheet(sheetName, columnCount);     // start streaming write
+writer.writeRow(row);                          // append a single row
 writer.writeRows(data);                        // append rows
+writer.writeRowsIterable(rows);                // append any iterable of rows
 writer.endSheet();                             // end sheet
 writer.close();                                // finalize (returns Uint8Array in buffer mode)
 ```
@@ -203,6 +242,8 @@ excelDateToTimestamp(46131.401);              // JS timestamp
 | Date | `m/d/yy` | 4/20/26 |
 | Date-time | `m/d/yy h:mm` | 4/20/26 17:04 |
 | Time | `h:mm:ss` | 17:04:35 |
+
+The date serial origin is 1899-12-30, preserving Excel's 1900 leap-year bug: `2024-01-01` maps to `45292`, and values before `1900-03-01` are offset by one day.
 
 ## 8. Limitations
 
