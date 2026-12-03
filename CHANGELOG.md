@@ -17,6 +17,8 @@
 - 修复 `styles.bin`：`BrtFont`/`BrtFill`/`BrtBorder` 改为完整载荷，解决 formulon 报 `BrtColor truncated`
 - 移除非必需且载荷长度错误的 `BrtDrawing`/`BrtPageSetupView`/`BrtPageSetup`，解决 Aspose 报 `index`
 - 新增 styles 记录结构回归测试；jsxlsb 产物在跨库兼容矩阵中达到 9/9 通过
+- 性能：Node 端 ZIP 使用原生 zlib；单元格记录改为直接写入，CRC32 使用原生实现，SST 单次查表
+- 基准（20,000 行 × 10 列）：写入 110.8ms → 约 74ms，读取约 21～23ms，峰值内存增量约 105MB → 78～79MB
 - 1.2.0 的 npm 包不可用，请使用 1.2.1
 
 ## [1.2.0] - 2026-12-01

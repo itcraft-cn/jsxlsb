@@ -274,6 +274,12 @@ export class ZipWriter {
   }
 
   private calculateCRC32(data: Uint8Array): number {
+    if (isNode) {
+      const zlib = require('zlib');
+      if (typeof zlib.crc32 === 'function') {
+        return zlib.crc32(data) >>> 0;
+      }
+    }
     let crc = 0xFFFFFFFF;
     const table = this.getCRC32Table();
 

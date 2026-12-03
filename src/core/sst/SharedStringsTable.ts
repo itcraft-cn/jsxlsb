@@ -17,8 +17,9 @@ export class SharedStringsTable {
   addString(str: string): number {
     this.totalCount++;
 
-    if (this.indexMap.has(str)) {
-      return this.indexMap.get(str)!;
+    const existing = this.indexMap.get(str);
+    if (existing !== undefined) {
+      return existing;
     }
 
     const newIndex = this.strings.length;

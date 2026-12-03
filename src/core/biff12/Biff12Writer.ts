@@ -25,6 +25,13 @@ export class Biff12Writer {
   }
 
   writeRecordHeader(recordType: number, recordSize: number): void {
+    // 热路径：绝大多数单元格/行记录的 type 与 size 都 < 128
+    if (recordType < 128 && recordSize < 128) {
+      this.ensure(2);
+      this.buffer[this.length++] = recordType;
+      this.buffer[this.length++] = recordSize;
+      return;
+    }
     const typeBytes = writeVarInt(recordType);
     const sizeBytes = writeVarSize(recordSize);
     this.ensure(typeBytes.length + sizeBytes.length);
@@ -38,6 +45,11 @@ export class Biff12Writer {
 
   writeEmptyRecord(recordType: number): void {
     this.writeRecordHeader(recordType, 0);
+  }
+
+  writeByte(value: number): void {
+    this.ensure(1);
+    this.buffer[this.length++] = value & 0xFF;
   }
 
   writeIntLE(value: number): void {

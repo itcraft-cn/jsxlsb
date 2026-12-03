@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `styles.bin`: `BrtFont`/`BrtFill`/`BrtBorder` now use complete payloads, resolving formulon's `BrtColor truncated`
 - Removed non-essential `BrtDrawing`/`BrtPageSetupView`/`BrtPageSetup` with invalid payload lengths, resolving Aspose's `index`
 - Added styles record structure regression tests; the jsxlsb output now passes 9/9 cross-reader compatibility
+- Performance: native zlib in Node, direct cell-record writes, native CRC32, single-lookup SST
+- Benchmark (20,000 rows × 10 cols): write 110.8ms → ~74ms, read ~21-23ms, peak RSS delta ~105MB → 78-79MB
 - The 1.2.0 npm package is broken; use 1.2.1
 
 ## [1.2.0] - 2026-12-01

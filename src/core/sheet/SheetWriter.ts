@@ -255,48 +255,27 @@ export class SheetWriter {
   }
 
   private writeBrtCellRk(w: Biff12Writer, col: number, value: number, styleIndex: number): void {
-    const b = new Array<number>(14).fill(0);
-    b[0] = RecordTypes.BrtCellRk;
-    b[1] = 12;
-    w.writeCellHeader(b, 2, col, styleIndex);
-    const rk = this.encodeRk(value);
-    b[10] = rk & 0xFF;
-    b[11] = (rk >>> 8) & 0xFF;
-    b[12] = (rk >>> 16) & 0xFF;
-    b[13] = (rk >>> 24) & 0xFF;
-    w.writeBytes(b);
+    w.writeRecordHeader(RecordTypes.BrtCellRk, 12);
+    w.writeCell(col, styleIndex);
+    w.writeIntLE(this.encodeRk(value));
   }
 
   private writeBrtCellReal(w: Biff12Writer, col: number, value: number, styleIndex: number): void {
-    const b = new Array<number>(18).fill(0);
-    b[0] = RecordTypes.BrtCellReal;
-    b[1] = 16;
-    w.writeCellHeader(b, 2, col, styleIndex);
-    const dv = new DataView(new ArrayBuffer(8));
-    dv.setFloat64(0, value, true);
-    for (let i = 0; i < 8; i++) b[10 + i] = dv.getUint8(i);
-    w.writeBytes(b);
+    w.writeRecordHeader(RecordTypes.BrtCellReal, 16);
+    w.writeCell(col, styleIndex);
+    w.writeDoubleLE(value);
   }
 
   private writeBrtCellBool(w: Biff12Writer, col: number, value: boolean, styleIndex: number): void {
-    const b = new Array<number>(11).fill(0);
-    b[0] = RecordTypes.BrtCellBool;
-    b[1] = 9;
-    w.writeCellHeader(b, 2, col, styleIndex);
-    b[10] = value ? 1 : 0;
-    w.writeBytes(b);
+    w.writeRecordHeader(RecordTypes.BrtCellBool, 9);
+    w.writeCell(col, styleIndex);
+    w.writeByte(value ? 1 : 0);
   }
 
   private writeBrtCellIsst(w: Biff12Writer, col: number, sstIndex: number, styleIndex: number): void {
-    const b = new Array<number>(14).fill(0);
-    b[0] = RecordTypes.BrtCellIsst;
-    b[1] = 12;
-    w.writeCellHeader(b, 2, col, styleIndex);
-    b[10] = sstIndex & 0xFF;
-    b[11] = (sstIndex >>> 8) & 0xFF;
-    b[12] = (sstIndex >>> 16) & 0xFF;
-    b[13] = (sstIndex >>> 24) & 0xFF;
-    w.writeBytes(b);
+    w.writeRecordHeader(RecordTypes.BrtCellIsst, 12);
+    w.writeCell(col, styleIndex);
+    w.writeIntLE(sstIndex);
   }
 
   private writeBrtCellBlank(w: Biff12Writer, col: number, styleIndex: number): void {
