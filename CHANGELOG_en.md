@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the npm package missing `dist/jsxlsb.js`: added a `prepack` build so publishing always rebuilds artifacts
 - Added `scripts/verify-package.sh` and `npm run test:package`: pack the tarball, install it into a temp project, `require('jsxlsb')`, and run a write/read smoke test
 - `npm run release:check` now chains typecheck, unit tests, and the tarball smoke test
+- Fixed `styles.bin`: `BrtFont`/`BrtFill`/`BrtBorder` now use complete payloads, resolving formulon's `BrtColor truncated`
+- Removed non-essential `BrtDrawing`/`BrtPageSetupView`/`BrtPageSetup` with invalid payload lengths, resolving Aspose's `index`
+- Added styles record structure regression tests; the jsxlsb output now passes 9/9 cross-reader compatibility
 - The 1.2.0 npm package is broken; use 1.2.1
 
 ## [1.2.0] - 2026-12-01

@@ -1,6 +1,28 @@
 import { Biff12Writer } from '../biff12/Biff12Writer';
 import { RecordTypes } from '../biff12/RecordTypes';
 
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+// 与 formulon/justybase 一致、已被 9 个读取器验证的默认样式记录
+const DEFAULT_FONT = hexToBytes(
+  'dc000000900100000002000001400000000000000007000000430061006c006900620072006900'
+);
+const DEFAULT_FILL_0 = hexToBytes(
+  '0000000005ff00000000000005ff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+);
+const DEFAULT_FILL_1 = hexToBytes(
+  '1100000005ff00000000000005ff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+);
+const DEFAULT_BORDER = hexToBytes(
+  '00000005ff000000000000000005ff000000000000000005ff000000000000000005ff000000000000000005ff000000000000'
+);
+
 export class StylesWriter {
   private dateFormats: string[] = [];
   private formatRegistry: Map<string, number> = new Map();
@@ -75,32 +97,21 @@ export class StylesWriter {
   }
 
   private writeBrtFont(w: Biff12Writer): void {
-    const data = [
-      0xDC, 0x00, 0x00, 0x00,
-      0x90, 0x01, 0x00, 0x00,
-      0x00, 0x00,
-      0x86, 0x00,
-      0x07, 0x01,
-      0x00, 0x00, 0x00, 0x00, 0x00,
-      0xFF,
-      0x02, 0x02, 0x00, 0x00, 0x00,
-      0x8B, 0x5B, 0x53, 0x4F
-    ];
-    w.writeRecordHeader(RecordTypes.BrtFont, data.length);
-    w.writeBytes(data);
+    w.writeRecordHeader(RecordTypes.BrtFont, DEFAULT_FONT.length);
+    w.writeBytes(DEFAULT_FONT);
   }
 
   private writeFills(w: Biff12Writer): void {
     w.writeRecordHeader(RecordTypes.BrtBeginFills, 4);
     w.writeIntLE(2);
 
-    this.writeBrtFill(w, [0x00, 0x00, 0x00, 0x00]);
-    this.writeBrtFill(w, [0x02, 0x00, 0x80, 0x00]);
+    this.writeBrtFill(w, DEFAULT_FILL_0);
+    this.writeBrtFill(w, DEFAULT_FILL_1);
 
     w.writeEmptyRecord(RecordTypes.BrtEndFills);
   }
 
-  private writeBrtFill(w: Biff12Writer, data: number[]): void {
+  private writeBrtFill(w: Biff12Writer, data: Uint8Array): void {
     w.writeRecordHeader(RecordTypes.BrtFill, data.length);
     w.writeBytes(data);
   }
@@ -109,10 +120,8 @@ export class StylesWriter {
     w.writeRecordHeader(RecordTypes.BrtBeginBorders, 4);
     w.writeIntLE(1);
 
-    const data: number[] = [];
-    for (let i = 0; i < 24; i++) data.push(0);
-    w.writeRecordHeader(RecordTypes.BrtBorder, 24);
-    w.writeBytes(data);
+    w.writeRecordHeader(RecordTypes.BrtBorder, DEFAULT_BORDER.length);
+    w.writeBytes(DEFAULT_BORDER);
 
     w.writeEmptyRecord(RecordTypes.BrtEndBorders);
   }
@@ -123,7 +132,7 @@ export class StylesWriter {
 
     const data = [
       0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x08, 0x10, 0x00, 0x00
+      0x00, 0x00, 0x00, 0x00, 0x10, 0x10, 0x00, 0x00
     ];
     w.writeRecordHeader(RecordTypes.BrtXF, 16);
     w.writeBytes(data);
@@ -154,7 +163,7 @@ export class StylesWriter {
       formatId & 0xFF, (formatId >> 8) & 0xFF,
       0x00, 0x00, 0x00, 0x00,
       0x00, 0x00, 0x00, 0x00,
-      0x08, 0x10, isFirst ? 0x00 : 0x01, 0x00
+      0x10, 0x10, isFirst ? 0x00 : 0x01, 0x00
     ];
     w.writeRecordHeader(RecordTypes.BrtXF, 16);
     w.writeBytes(data);

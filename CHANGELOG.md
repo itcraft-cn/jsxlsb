@@ -14,6 +14,9 @@
 - 修复 npm 发布物缺失 `dist/jsxlsb.js` 的问题：新增 `prepack` 自动构建，发布前强制执行构建
 - 新增 `scripts/verify-package.sh` 与 `npm run test:package`：打包 tarball、安装到临时项目、`require('jsxlsb')` 并做写入/读取冒烟测试
 - `npm run release:check` 串联类型检查、单元测试与 tarball 冒烟测试
+- 修复 `styles.bin`：`BrtFont`/`BrtFill`/`BrtBorder` 改为完整载荷，解决 formulon 报 `BrtColor truncated`
+- 移除非必需且载荷长度错误的 `BrtDrawing`/`BrtPageSetupView`/`BrtPageSetup`，解决 Aspose 报 `index`
+- 新增 styles 记录结构回归测试；jsxlsb 产物在跨库兼容矩阵中达到 9/9 通过
 - 1.2.0 的 npm 包不可用，请使用 1.2.1
 
 ## [1.2.0] - 2026-12-01
