@@ -7,11 +7,14 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [1.2.1] - 2026-12-03
 
-### 新增
+### 修复
 
-- （待补充）
+- 修复 npm 发布物缺失 `dist/jsxlsb.js` 的问题：新增 `prepack` 自动构建，发布前强制执行构建
+- 新增 `scripts/verify-package.sh` 与 `npm run test:package`：打包 tarball、安装到临时项目、`require('jsxlsb')` 并做写入/读取冒烟测试
+- `npm run release:check` 串联类型检查、单元测试与 tarball 冒烟测试
+- 1.2.0 的 npm 包不可用，请使用 1.2.1
 
 ## [1.2.0] - 2026-12-01
 

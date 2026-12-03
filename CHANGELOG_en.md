@@ -7,11 +7,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.1] - 2026-12-03
 
-### Added
+### Fixed
 
-- (TBD)
+- Fixed the npm package missing `dist/jsxlsb.js`: added a `prepack` build so publishing always rebuilds artifacts
+- Added `scripts/verify-package.sh` and `npm run test:package`: pack the tarball, install it into a temp project, `require('jsxlsb')`, and run a write/read smoke test
+- `npm run release:check` now chains typecheck, unit tests, and the tarball smoke test
+- The 1.2.0 npm package is broken; use 1.2.1
 
 ## [1.2.0] - 2026-12-01
 
