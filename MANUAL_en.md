@@ -34,7 +34,13 @@ Build commands:
 npm run build        # build UMD bundle (dist/jsxlsb.js)
 npm run build:watch  # watch mode
 npm run typecheck    # type checking
+npm test             # unit tests (vitest)
+npm run test:package # pack the tarball, install into a temp project, require smoke test
+npm run release:check # typecheck + unit tests + tarball smoke test
 ```
+
+- The `prepack` hook builds before packing and publishing, so artifacts always include `dist/`
+- The 1.2.0 npm package is missing `dist/jsxlsb.js`; install 1.2.1 or later
 
 ## 4. Node.js Usage
 

@@ -34,7 +34,13 @@ cd jsxlsb && npm install && npm run build
 npm run build        # 构建 UMD 包（dist/jsxlsb.js）
 npm run build:watch  # 监听模式
 npm run typecheck    # 类型检查
+npm test             # 单元测试（vitest）
+npm run test:package # 打包 tarball、安装到临时项目并做 require 冒烟测试
+npm run release:check # 类型检查 + 单元测试 + tarball 冒烟测试
 ```
+
+- `prepack` 钩子在打包与发布前自动构建，避免发布物缺少 `dist/`
+- 1.2.0 的 npm 发布物缺少 `dist/jsxlsb.js`，请安装 1.2.1 及以上版本
 
 ## 4. Node.js 用法
 

@@ -44,6 +44,8 @@
 npm install jsxlsb
 ```
 
+> **版本提示**：1.2.0 的 npm 发布物缺少 `dist/jsxlsb.js`，请使用 **1.2.1 及以上**版本。
+
 或从源码构建：
 
 ```bash
@@ -332,10 +334,15 @@ excelDateToTimestamp(46131.401);  // 返回 JavaScript 时间戳
 ## 构建
 
 ```bash
-npm run build       # 构建 UMD 包
-npm run build:watch # 监听模式
-npm run typecheck   # 类型检查
+npm run build         # 构建 UMD 包
+npm run build:watch   # 监听模式
+npm run typecheck     # 类型检查
+npm test              # 单元测试（vitest）
+npm run test:package  # 打包 tarball、安装到临时项目并做 require 冒烟测试
+npm run release:check # 类型检查 + 单元测试 + tarball 冒烟测试
 ```
+
+`prepack` 钩子在打包与发布前自动执行构建，避免发布物缺少 `dist/`。
 
 ## 相关文档
 

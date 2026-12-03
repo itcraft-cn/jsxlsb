@@ -44,6 +44,8 @@ The rule of thumb: if the goal is to produce a sheet for people to read, or to c
 npm install jsxlsb
 ```
 
+> **Version note**: the 1.2.0 npm package is missing `dist/jsxlsb.js`; use **1.2.1 or later**.
+
 Or build from source:
 
 ```bash
@@ -332,10 +334,15 @@ See the `examples/` directory:
 ## Building
 
 ```bash
-npm run build       # Build UMD bundle
-npm run build:watch # Watch mode
-npm run typecheck   # Type checking
+npm run build         # Build UMD bundle
+npm run build:watch   # Watch mode
+npm run typecheck     # Type checking
+npm test              # Unit tests (vitest)
+npm run test:package  # Pack the tarball, install into a temp project, require smoke test
+npm run release:check # Typecheck + unit tests + tarball smoke test
 ```
+
+The `prepack` hook builds automatically before packing and publishing, so artifacts always include `dist/`.
 
 ## Related Documents
 

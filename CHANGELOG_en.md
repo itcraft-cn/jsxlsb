@@ -174,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date | Description |
 |---------|------|-------------|
+| 1.2.1 | 2026-12-03 | Fixed npm artifact packaging, style record payloads and cross-reader compatibility; faster writes |
 | 1.2.0 | 2026-12-01 | ZIP64, ZIP inflate safety limits, paged cursors, finer streaming writes, date alignment |
 | 1.1.0 | 2026-11-09 | Template filling, row/column limits, configurable compression |
 | 1.0.0 | 2026-04-22 | Initial release with read/write/render |

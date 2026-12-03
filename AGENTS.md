@@ -7,10 +7,12 @@
 ## 构建命令
 
 ```bash
-npm run build       # 构建 UMD 包
-npm run build:watch # 监听模式
-npm run typecheck   # 类型检查
-npm test            # 运行 vitest 测试
+npm run build         # 构建 UMD 包
+npm run build:watch   # 监听模式
+npm run typecheck     # 类型检查
+npm test              # 运行 vitest 测试
+npm run test:package  # 打包 tarball 并做 require 冒烟测试
+npm run release:check # 类型检查 + 单元测试 + tarball 冒烟测试
 ```
 
 ## 测试文件
@@ -71,7 +73,10 @@ npm ci
 npm run build
 npm run typecheck
 npm test
+npm run test:package
 ```
+
+发布前执行 `npm run release:check`；`prepack` 会在打包时自动构建，确保 `dist/` 进入发布物。
 
 ## 项目特定约定
 
@@ -100,3 +105,5 @@ npm test
 3. Cell 记录 bytes 4-6 是 styleIndex（3字节）
 4. Excel 日期原点为 1899-12-30，并保留 1900 闰年 bug（2024-01-01 = 45292）
 5. ZIP64 EOCD / locator / 条目扩展字段用于超限输出；`ZipReaderOptions` 提供解压安全上限
+6. `styles.bin` 的 `BrtFont`/`BrtFill`/`BrtBorder` 必须写完整载荷，否则 formulon 报 `BrtColor truncated`；不要写 `BrtDrawing`/`BrtPageSetupView`/`BrtPageSetup`，否则 Aspose 报 `index`
+7. npm 1.2.0 发布物缺少 `dist/`，已通过 `prepack` 与 `release:check` 修复，发布前必须验证 tarball 可 `require`

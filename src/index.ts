@@ -33,7 +33,7 @@ export { formatCell, isDateFormat } from './utils/FormatUtils';
 export { timestampToExcelDate, excelDateToTimestamp } from './utils/DateUtils';
 export { columnToLetter } from './utils/ColumnUtils';
 
-export const version = '1.2.0';
+export const version = '1.2.1';
 
 import { HtmlRenderer } from './render/html/HtmlRenderer';
 import { CanvasRenderer } from './render/canvas/CanvasRenderer';
